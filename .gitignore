@@ -1,0 +1,17 @@
+.DS_Store
+.build/
+.bsp/
+.swiftpm/
+xtool/
+*.xcodeproj/
+*.xcworkspace/
+DerivedData/
+.idea/
+*.pem
+*.p8
+.env
+.env.*
+!.env.example
+Secrets/
+secrets/
+**/AuthKey_*.p8

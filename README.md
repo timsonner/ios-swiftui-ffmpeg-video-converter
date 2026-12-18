@@ -1,74 +1,68 @@
-# VideoConverter
+# Video Converter
 
-VideoConverter is a SwiftUI iOS app that picks a media file and has code paths for exporting it as another container. The screen is a file importer, a format menu, an export name field, and a convert button. The conversion code uses AVFoundation and FFmpegKit.
+Local-first SwiftUI app for iPhone that converts videos and extracts audio using Apple AVFoundation on device. No uploads, no accounts, and no third-party SDKs.
 
-The **Convert media file** button calls `ConvertWithFFMPEG`. That method runs `FFmpegKit.execute("-version")` and, when security-scoped access to the chosen file succeeds, starts the FFmpegKit session. It does not pass the selected format or the export name into FFmpeg. `ConvertWithAVFoundation` is in the target and is not called by the button. It builds an `AVAssetExportSession` with `AVAssetExportPresetHighestQuality` for `.mp4`, `.mov`, or `.m4v`.
+The older Xcode 14 sample in this repository used CocoaPods and FFmpegKit. FFmpegKit upstream was archived in 2025 and its binaries are no longer maintained, so that project could not build from a clean checkout. This version removes CocoaPods and FFmpegKit entirely.
 
-## Prerequisites
+## Features
 
-- A Mac with Xcode 14.0 or later. The project `compatibilityVersion` and last upgrade check are Xcode 14.0.
-- Swift 5.0. `SWIFT_VERSION` is 5.0.
-- An iPhone or iPad on iOS 16.0 or later. `IPHONEOS_DEPLOYMENT_TARGET` is 16.0. `TARGETED_DEVICE_FAMILY` is `1,2` (iPhone and iPad).
-- The VideoConverter target links `Pods/ffmpeg-kit-ios-full-gpl/ffmpegkit.xcframework` and runs the CocoaPods script phases **Check Pods Manifest.lock** and **Embed Pods Frameworks**. This repository does not include a `Podfile`, `Podfile.lock`, or `Pods` directory. Signing style in the target is Automatic.
+- Import from Photos or the Files app
+- Presets: Shareable 1080p (H.264 MP4), Compact HEVC, Audio only (M4A), and Custom
+- Custom container, codec, resolution, quality, and optional audio removal
+- Optional trim with validation
+- On-device conversion with progress and cancel
+- Before and after size comparison, in-app preview, Share, and Save to Photos for video output
+- About sheet with privacy copy and version info
 
-## Install, build, run, and test
+## Supported formats
 
-From the repository root, open the project on a Mac:
+- **Input:** Anything AVFoundation can read (common MOV, MP4, M4V, and similar containers)
+- **Output:** MP4, MOV, M4V, and M4A (audio only). No MKV, WebM, AVI, GIF, or MTS export.
+
+## Project layout
+
+```
+Package.swift
+xtool.yml
+Info.plist
+VideoConverter.entitlements
+PrivacyInfo.xcprivacy
+Resources/AppIcon.png
+Sources/
+  VideoConverterCore/     Pure Swift conversion math and presets (Linux-testable)
+  VideoConverter/         SwiftUI app, AVFoundation engine, assets
+Tests/
+  VideoConverterCoreTests/
+```
+
+## Build on Omarchy (xtool)
+
+Install dependencies per [clearair-ios](https://github.com/timsonner/clearair-ios) (xtool, Swift 6, iOS 17 SDK). From the repo root:
 
 ```bash
-open VideoConverter.xcodeproj
+xtool dev
 ```
 
-List what Xcode sees in this project:
+Release-style builds follow the same `xtool.yml` as other Timsonner iOS apps (`bundleID: com.timsonner.VideoConverter`).
+
+## Tests
+
+Core logic runs on Linux and macOS:
 
 ```bash
-xcodebuild -project VideoConverter.xcodeproj -list
+swift test
 ```
 
-Build the VideoConverter target:
+On Linux, SwiftPM builds only `VideoConverterCore` and its tests. The SwiftUI target is included when resolving the package on Apple hosts.
 
-```bash
-xcodebuild -project VideoConverter.xcodeproj -target VideoConverter -configuration Debug -sdk iphoneos build
-```
+## Privacy
 
-Debug and Release take their base settings from `Pods/Target Support Files/Pods-VideoConverter/Pods-VideoConverter.debug.xcconfig` and `Pods-VideoConverter.release.xcconfig`. Those files are not in this repository. The build needs them and `ffmpegkit.xcframework`. There is no `Podfile` in this repository for `pod install` to read. The CocoaPods lockfile check in the project prints `Run 'pod install'` when `Podfile.lock` and `Manifest.lock` differ. Those lockfiles are not checked in.
+All conversion runs on the device. Media is written under the app temporary directory and optional Photo Library add-only access. No network calls or analytics.
 
-Run the app from Xcode on an iOS 16 iPhone or iPad. There is no shared `.xcscheme` in the repository. Xcode supplies a scheme for the VideoConverter target when the project is opened. The product name is VideoConverter. Marketing version is 1.0 and the current project version is 1.
+## Device verification
 
-This repository has no test target and no test files, so there is no test command.
+End-to-end conversion on a physical iPhone is **UNVERIFIED** until tested with `xtool` on Omarchy. CI in this environment runs `swift test` only.
 
-## Usage
+## App Store notes
 
-1. Launch VideoConverter.
-2. Tap **Open** and choose a file. The importer allows `.movie`, `.video`, `.audio`, `.audiovisualContent`, and `.image`.
-3. Choose a format in the **FileFormat** menu. The menu lists `mp4`, `mov`, and `m4v` (`FileExtensionSelection`), shown capitalized.
-4. Type an export file name.
-5. Tap **Convert media file**.
-
-With a selected file URL, **Convert media file** decodes that URL, runs `FFmpegKit.execute("-version")`, and calls `startRunning()` when `startAccessingSecurityScopedResource()` returns true. The format menu and export name are not read on this path. If no file URL has been set, this path force-unwraps `fileURL`.
-
-`ConvertWithAVFoundation` stays in `ConvertMediaViewModel`. It asks for security-scoped access and requires a non-empty export file name. If either check fails, it presents a popover with the text `Choose an export file name or import file`. If both checks pass, it checks export compatibility and calls `exportAsynchronously` with an empty completion handler. The output URL is the imported file's directory, the export name, and the selected extension.
-
-The text under **Open** is `importFileName`. That value is assigned only inside `ConvertWithAVFoundation`.
-
-`scraps.swift` is comments only. It is compiled into the target and does not add UI.
-
-## Layout
-
-```
-README.md
-VideoConverter.xcodeproj/     Xcode project. No shared scheme file.
-VideoConverter/
-  VideoConverterApp.swift     App entry. Shows ContentView.
-  ContentView.swift           Open, importer, format menu, export name, convert, popover.
-  ConvertMediaViewModel.swift FFmpegKit and AVFoundation methods.
-  scraps.swift                Commented notes.
-  Assets.xcassets/            App icon and accent color catalogs.
-  Preview Content/            SwiftUI preview assets.
-```
-
-The project file also names `VideoConverter/Info.plist`. That file is not in the repository. The target sets `GENERATE_INFOPLIST_FILE` to YES and sets the launch screen, scene manifest, indirect input events, and iPhone and iPad orientations in build settings.
-
-## License
-
-This repository has no license file.
+See `APP_STORE_CHECKLIST.md` for bundle ID, category, privacy disclosures, and entitlements.
