@@ -65,7 +65,7 @@ struct BrandCircleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .labelStyle(.iconOnly)
-            .font(.system(size: 15, weight: .semibold))
+            .font(.subheadline.weight(.semibold))
             .foregroundStyle(tint)
             .frame(width: BrandChrome.controlSize, height: BrandChrome.controlSize)
             .background(Circle().fill(Color(uiColor: .secondarySystemGroupedBackground)))

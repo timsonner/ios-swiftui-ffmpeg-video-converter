@@ -13,6 +13,8 @@ struct ContentView: View {
     @State private var selectionTrigger = false
     @State private var successTrigger = false
     @State private var errorTrigger = false
+    @State private var photoImportTempURL: URL?
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -54,6 +56,7 @@ struct ContentView: View {
                 switch result {
                 case .success(let urls):
                     guard let url = urls.first else { return }
+                    removePhotoImportTemp()
                     model.loadSource(from: url, displayName: url.lastPathComponent)
                     selectionTrigger.toggle()
                 case .failure:
@@ -65,6 +68,8 @@ struct ContentView: View {
                 guard let item else { return }
                 Task {
                     if let movie = try? await item.loadTransferable(type: PhotoMovie.self) {
+                        removePhotoImportTemp()
+                        photoImportTempURL = movie.url
                         model.loadSource(from: movie.url, displayName: movie.filename)
                         selectionTrigger.toggle()
                     }
@@ -78,6 +83,18 @@ struct ContentView: View {
             .sensoryFeedback(.error, trigger: errorTrigger)
         }
         .tint(BrandChrome.tint)
+    }
+
+    private func clearSelection() {
+        removePhotoImportTemp()
+        photoItem = nil
+        model.reset()
+    }
+
+    private func removePhotoImportTemp() {
+        guard let photoImportTempURL else { return }
+        try? FileManager.default.removeItem(at: photoImportTempURL)
+        self.photoImportTempURL = nil
     }
 
     @ViewBuilder
@@ -221,6 +238,7 @@ struct ContentView: View {
             VideoPlayer(player: AVPlayer(url: result.outputURL))
                 .frame(height: 220)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .accessibilityLabel("Video preview")
             ShareLink(item: result.outputURL) {
                 Label("Share converted file", systemImage: "square.and.arrow.up")
                     .frame(maxWidth: .infinity)
@@ -255,7 +273,7 @@ struct ContentView: View {
                     .multilineTextAlignment(.center)
             }
             Button {
-                model.reset()
+                clearSelection()
             } label: {
                 Text("Convert another")
                     .frame(maxWidth: .infinity)
@@ -281,7 +299,7 @@ struct ContentView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 Button("Choose another file") {
-                    model.reset()
+                    clearSelection()
                 }
                 .buttonStyle(.bordered)
             }
@@ -428,23 +446,33 @@ struct CustomSettingsCard: View {
                 }
             }
             .pickerStyle(.segmented)
+            .accessibilityLabel("Output container")
+            .accessibilityValue(settings.container.rawValue.uppercased())
             Picker("Codec", selection: $settings.codec) {
                 Text("H.264").tag(VideoCodecChoice.h264)
                 Text("HEVC").tag(VideoCodecChoice.hevc)
             }
             .pickerStyle(.segmented)
+            .accessibilityLabel("Video codec")
+            .accessibilityValue(settings.codec == .hevc ? "HEVC" : "H.264")
             Picker("Resolution", selection: $settings.resolution) {
                 ForEach(ResolutionPreset.allCases, id: \.self) { r in
                     Text(r.label).tag(r)
                 }
             }
+            .accessibilityLabel("Output resolution")
+            .accessibilityValue(settings.resolution.label)
             Picker("Quality", selection: $settings.quality) {
                 Text("High").tag(QualityPreset.high)
                 Text("Balanced").tag(QualityPreset.balanced)
                 Text("Compact").tag(QualityPreset.compact)
             }
             .pickerStyle(.segmented)
+            .accessibilityLabel("Quality")
+            .accessibilityValue(qualityLabel(settings.quality))
             Toggle("Remove audio track", isOn: $settings.removeAudio)
+                .accessibilityLabel("Remove audio track")
+                .accessibilityValue(settings.removeAudio ? "On" : "Off")
         }
         .padding(16)
         .background(Color(uiColor: .secondarySystemGroupedBackground))
@@ -454,6 +482,14 @@ struct CustomSettingsCard: View {
         .onChange(of: settings.resolution) { _, _ in onChange() }
         .onChange(of: settings.quality) { _, _ in onChange() }
         .onChange(of: settings.removeAudio) { _, _ in onChange() }
+    }
+
+    private func qualityLabel(_ quality: QualityPreset) -> String {
+        switch quality {
+        case .high: return "High"
+        case .balanced: return "Balanced"
+        case .compact: return "Compact"
+        }
     }
 }
 
@@ -468,19 +504,26 @@ struct TrimCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Toggle("Trim clip", isOn: $enabled)
+                .accessibilityLabel("Trim clip")
+                .accessibilityValue(enabled ? "On" : "Off")
             if enabled {
                 VStack(alignment: .leading) {
                     Text("Start \(formatDuration(start))")
                     Slider(value: $start, in: 0...max(end - 0.5, 0))
+                        .accessibilityLabel("Trim start")
+                        .accessibilityValue(formatDuration(start))
                 }
                 VStack(alignment: .leading) {
                     Text("End \(formatDuration(end))")
                     Slider(value: $end, in: min(start + 0.5, duration)...duration)
+                        .accessibilityLabel("Trim end")
+                        .accessibilityValue(formatDuration(end))
                 }
                 if let validationMessage {
                     Text(validationMessage)
                         .font(.footnote)
                         .foregroundStyle(.red)
+                        .accessibilityLabel(validationMessage)
                 }
             }
         }

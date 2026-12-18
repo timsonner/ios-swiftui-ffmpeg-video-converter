@@ -104,6 +104,12 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         started: Date,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> ConversionResult {
+        var keepOutputFile = false
+        defer {
+            if !keepOutputFile {
+                removePartialOutput(at: request.outputURL)
+            }
+        }
         let asset = AVURLAsset(url: request.sourceURL)
         guard let preset = exportPreset(for: request.settings) else {
             throw ConversionError.unsupportedOutput
@@ -154,7 +160,6 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
             }
         }
         if isCancelled() {
-            try? FileManager.default.removeItem(at: request.outputURL)
             throw ConversionError.cancelled
         }
         progress(1)
@@ -162,6 +167,7 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         let info = try await probe(request.outputURL)
         let attrs = try FileManager.default.attributesOfItem(atPath: request.outputURL.path)
         let bytes = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        keepOutputFile = true
         return ConversionResult(
             outputURL: request.outputURL,
             outputByteSize: bytes,
@@ -175,10 +181,18 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         started: Date,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws -> ConversionResult {
+        var keepOutputFile = false
+        defer {
+            if !keepOutputFile {
+                removePartialOutput(at: request.outputURL)
+            }
+        }
         let asset = AVURLAsset(url: request.sourceURL)
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         if request.settings.resolvedContainer.isAudioOnly {
-            return try await exportWithSession(request: request, started: started, progress: progress)
+            let result = try await exportWithSession(request: request, started: started, progress: progress)
+            keepOutputFile = true
+            return result
         }
         guard let videoTrack = videoTracks.first else {
             throw ConversionError.noVideoTrack
@@ -202,7 +216,6 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         if trimDuration <= 0 {
             throw ConversionError.unreadableFile
         }
-        try? FileManager.default.removeItem(at: request.outputURL)
         let reader = try AVAssetReader(asset: asset)
         lock.lock()
         self.reader = reader
@@ -285,7 +298,6 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         )
         await writer.finishWriting()
         if isCancelled() || reader.status == .cancelled {
-            try? FileManager.default.removeItem(at: request.outputURL)
             throw ConversionError.cancelled
         }
         if writer.status == .failed {
@@ -296,6 +308,7 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
         let info = try await probe(request.outputURL)
         let attrs = try FileManager.default.attributesOfItem(atPath: request.outputURL.path)
         let bytes = (attrs[.size] as? NSNumber)?.int64Value ?? 0
+        keepOutputFile = true
         return ConversionResult(
             outputURL: request.outputURL,
             outputByteSize: bytes,
@@ -387,6 +400,10 @@ final class AVFoundationConversionEngine: VideoConversionEngine, @unchecked Send
 
     private func hevcEncodeAvailable() -> Bool {
         hevcExportAvailable()
+    }
+
+    private func removePartialOutput(at url: URL) {
+        try? FileManager.default.removeItem(at: url)
     }
 
     private func ensureStorage(for url: URL) throws {

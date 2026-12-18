@@ -30,6 +30,7 @@ final class ConverterModel {
     private var engine: any VideoConversionEngine
     private var conversionTask: Task<Void, Never>?
     private var securityScoped = false
+    private var conversionOutputDirectory: URL?
 
     init(engine: (any VideoConversionEngine)? = nil) {
         self.engine = engine ?? ConversionEngineFactory.makeDefaultEngine()
@@ -45,6 +46,8 @@ final class ConverterModel {
 
     func loadSource(from url: URL, displayName: String) {
         conversionTask?.cancel()
+        engine.cancel()
+        removeConversionOutputDirectory()
         releaseSecurityScope()
         phase = .loading
         sourceURL = url
@@ -63,8 +66,10 @@ final class ConverterModel {
                 thumbnailData = await ThumbnailGenerator.thumbnail(for: url)
                 phase = .ready
             } catch let error as ConversionError {
+                releaseSecurityScope()
                 phase = .failed(error)
             } catch {
+                releaseSecurityScope()
                 phase = .failed(.unreadableFile)
             }
         }
@@ -98,6 +103,7 @@ final class ConverterModel {
 
     func startConversion() {
         guard canConvert, let sourceURL, let mediaInfo else { return }
+        removeConversionOutputDirectory()
         var working = settings
         if trimEnabled {
             guard let trim = try? validateTrim(TrimRange(start: trimStart, end: trimEnd), duration: mediaInfo.durationSeconds).get() else {
@@ -106,6 +112,7 @@ final class ConverterModel {
             working.trim = trim
         }
         let outputDir = Self.makeOutputDirectory()
+        conversionOutputDirectory = outputDir
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: outputDir.path)) ?? []
         let name = outputFileName(
             sourceName: sourceDisplayName,
@@ -127,8 +134,10 @@ final class ConverterModel {
                 }
                 phase = .finished(result)
             } catch let error as ConversionError {
+                removeConversionOutputDirectory()
                 phase = .failed(error)
             } catch {
+                removeConversionOutputDirectory()
                 phase = .failed(.exportFailed(error.localizedDescription))
             }
         }
@@ -137,6 +146,7 @@ final class ConverterModel {
     func cancelConversion() {
         engine.cancel()
         conversionTask?.cancel()
+        removeConversionOutputDirectory()
         if case .converting = phase {
             phase = .ready
         }
@@ -145,6 +155,7 @@ final class ConverterModel {
     func reset() {
         conversionTask?.cancel()
         engine.cancel()
+        removeConversionOutputDirectory()
         releaseSecurityScope()
         sourceURL = nil
         sourceDisplayName = ""
@@ -172,6 +183,12 @@ final class ConverterModel {
             sourceURL.stopAccessingSecurityScopedResource()
         }
         securityScoped = false
+    }
+
+    private func removeConversionOutputDirectory() {
+        guard let conversionOutputDirectory else { return }
+        try? FileManager.default.removeItem(at: conversionOutputDirectory)
+        self.conversionOutputDirectory = nil
     }
 
     private static func makeOutputDirectory() -> URL {
